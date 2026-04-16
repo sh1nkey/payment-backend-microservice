@@ -1,0 +1,89 @@
+version: '3.9'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile_test
+    
+    container_name: payment
+    
+    environment:
+      PYTHONUNBUFFERED: "1"
+      POSTGRES_URL: "postgresql+asyncpg://sh1nkey:SoloOne1@payment-postgres:5432/go-micro-example-db"
+      API_KEY: "someapikey"
+      RABBIT_URL: "amqp://admin:admin123@rabbitmq:5672/"
+
+    ports:
+      - "8000:8000"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      rabbitmq:
+        condition: service_healthy
+
+    healthcheck:
+        test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/healthcheck', timeout=5).getcode() == 200 or exit(1)\""]
+        interval: 20s     
+        timeout: 10s    
+        retries: 3        
+        start_period: 30s  
+
+
+
+  postgres:
+    image: postgres:18
+    container_name: payment-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: sh1nkey
+      POSTGRES_PASSWORD: SoloOne1
+      POSTGRES_DB: go-micro-example-db
+    volumes:
+      - ./.volumes/.pg-vol-1:/var/lib/postgresql/
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sh1nkey -d go-micro-example-db"]
+      interval: 5s          
+      timeout: 5s         
+      retries: 5           
+      start_period: 20s     
+      start_interval: 1s
+    logging:
+          driver: "json-file"
+          options:
+            max-size: "200k"
+            max-file: "10"
+
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: rabbitmq
+    restart: unless-stopped
+    
+    ports:
+      - "5672:5672"      # AMQP порт (для приложений)
+      - "15672:15672"    # Management UI (веб-интерфейс)
+    
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+      RABBITMQ_DEFAULT_VHOST: /
+    
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - rabbitmq_logs:/var/log/rabbitmq
+
+
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s   # даём время на запуск (очень важно для RabbitMQ)
+
+volumes:
+  rabbitmq_data:
+  rabbitmq_logs:
